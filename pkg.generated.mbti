@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "kupas/gamcp"
 
 import {
@@ -115,6 +115,8 @@ pub fn require_string(Map[String, @json.Json], String) -> Result[String, String]
 pub let server_name : String
 
 pub let server_version : String
+
+pub fn sign_service_account_jwt(String, String, String, String, UInt64, UInt64) -> Result[String, String]
 
 pub fn snake_to_camel_key(String) -> String
 

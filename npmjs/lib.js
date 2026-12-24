@@ -257,9 +257,8 @@ async function ensureBinary({ force = false, log = () => {} } = {}) {
     `could not download the gamcp binary for ${target}.\n` +
       `Tried:\n${urls.map((u) => `  ${u}`).join("\n")}\n` +
       `Last error: ${lastError && lastError.message}\n\n` +
-      `Install it another way instead:\n` +
-      `  curl -LsSf https://raw.githubusercontent.com/${repoSlug()}/master/install.sh | bash\n` +
-      `or set GAMCP_DOWNLOAD_BASE to a mirror.`
+      `Download a prebuilt binary from https://github.com/${repoSlug()}/releases\n` +
+      "or set GAMCP_DOWNLOAD_BASE to a mirror."
   );
 }
 

@@ -12,6 +12,25 @@ fn ci_headers(
 }
 
 ///|
+fn split_origin_path(url : String) -> (String, String) {
+  match url.find("://") {
+    Some(scheme_end) => {
+      let rest_start = scheme_end + 3
+      let rest = url[rest_start:]
+      match rest.find("/") {
+        Some(path_start) =>
+          (
+            url[:rest_start + path_start].to_owned(),
+            rest[path_start:].to_owned(),
+          )
+        None => (url, "/")
+      }
+    }
+    None => (url, "/")
+  }
+}
+
+///|
 fn data_to_text(data : &@io.Data) -> String {
   data.text() catch {
     _ => ""
@@ -19,17 +38,19 @@ fn data_to_text(data : &@io.Data) -> String {
 }
 
 ///|
-/// Provides Google OAuth access tokens from GOOGLE_ACCESS_TOKEN or ADC.
+/// Provides Google OAuth access tokens from GOOGLE_ACCESS_TOKEN, user ADC or
+/// service account credentials.
 struct TokenProvider {
   mut token : String?
   // Expiry time in ms since the Unix epoch. 0 means the token does not expire
   // (a token supplied directly through GOOGLE_ACCESS_TOKEN).
   mut expires_at_ms : UInt64
+  allow_write : Bool
 }
 
 ///|
-fn TokenProvider::new() -> TokenProvider {
-  { token: None, expires_at_ms: 0UL, }
+fn TokenProvider::new(allow_write : Bool) -> TokenProvider {
+  { token: None, expires_at_ms: 0UL, allow_write, }
 }
 
 ///|
@@ -51,88 +72,43 @@ fn creds_path() -> String? {
 }
 
 ///|
-async fn fetch_adc_token() -> Result[(String, UInt64), String] {
-  let path = match creds_path() {
-    Some(p) => p
-    None =>
-      return Err(
-        "Could not find Google Analytics credentials. Set GOOGLE_APPLICATION_CREDENTIALS to an Application Default Credentials file, or set GOOGLE_ACCESS_TOKEN.",
-      )
-  }
-  let content = Some(@fs.read_file(path).text()) catch { _ => None }
-  let text = match content {
-    Some(t) => t
-    None =>
-      return Err(
-        "Could not read Google credentials file '" +
-        path +
-        "'. Run 'gcloud auth application-default login' or set GOOGLE_ACCESS_TOKEN.",
-      )
-  }
-  let json = Some(@json.parse(text)) catch { _ => None }
-  let creds = match json {
-    Some(Json::Object(m)) => m
-    _ => return Err("Invalid credentials file '" + path + "'.")
-  }
-  let cred_type = match creds.get("type") {
-    Some(Json::String(s)) => s
-    _ => ""
-  }
-  if cred_type == "service_account" {
-    return Err(
-      "Service account credentials are not supported. Use user credentials (authorized_user ADC from 'gcloud auth application-default login') or set GOOGLE_ACCESS_TOKEN.",
-    )
-  }
-  if cred_type != "authorized_user" {
-    return Err(
-      "Unsupported credentials type '" +
-      cred_type +
-      "'. Use user credentials (authorized_user ADC) or set GOOGLE_ACCESS_TOKEN.",
-    )
-  }
-  let field = fn(creds : Map[String, Json], key : String) -> String {
-    match creds.get(key) {
-      Some(Json::String(s)) => s
-      _ => ""
-    }
-  }
-  let client_id = field(creds, "client_id")
-  let client_secret = field(creds, "client_secret")
-  let refresh_token = field(creds, "refresh_token")
-  let token_uri = match creds.get("token_uri") {
-    Some(Json::String(s)) if !s.is_empty() => s
-    _ => @lib.token_url_default
-  }
-  if client_id.is_empty() ||
-    client_secret.is_empty() ||
-    refresh_token.is_empty() {
-    return Err(
-      "Credentials file '" +
-      path +
-      "' is missing client_id, client_secret or refresh_token.",
-    )
-  }
-  let form = "grant_type=refresh_token&client_id=" +
-    @lib.url_encode(client_id) +
-    "&client_secret=" +
-    @lib.url_encode(client_secret) +
-    "&refresh_token=" +
-    @lib.url_encode(refresh_token)
+async fn post_token_form(
+  token_uri : String,
+  form : String,
+) -> Result[(String, UInt64), String] {
   let headers = ci_headers([
     ("Content-Type", "application/x-www-form-urlencoded"),
     ("User-Agent", "analytics-mcp/1.1.1"),
   ])
+  let form_bytes = @utf8.encode(form)
+  headers.set(
+    @http.CaseInsensitiveString("Content-Length"),
+    form_bytes.length().to_string(),
+  )
   let response = try {
-    let (resp, data) = @http.post(token_uri, form, headers~)
-    Some((resp, data_to_text(data)))
+    let (resp, data) = @async.with_timeout(10_000, () => {
+      let (origin, path) = split_origin_path(token_uri)
+      let client = @http.Client::Client(origin)
+      defer client.close()
+      let resp = client
+        ..request(@http.Post, path, extra_headers=headers)
+        ..write(form_bytes)
+        .end_request()
+      let data = client.read_all()
+      (resp, data_to_text(data))
+    })
+    Some((resp, data))
   } catch {
     _ => None
   }
   match response {
-    None => Err("Failed to contact the Google OAuth token endpoint.")
+    None =>
+      Err(
+        "Failed to contact the Google OAuth token endpoint (network error or timeout after 10s).",
+      )
     Some((resp, body)) =>
       if resp.code < 200 || resp.code >= 300 {
-        Err("Failed to refresh Google access token: HTTP \{resp.code}: \{body}")
+        Err("Failed to obtain Google access token: HTTP \{resp.code}: \{body}")
       } else {
         let parsed = Some(@json.parse(body)) catch { _ => None }
         match parsed {
@@ -155,6 +131,105 @@ async fn fetch_adc_token() -> Result[(String, UInt64), String] {
 }
 
 ///|
+async fn fetch_adc_token(
+  allow_write : Bool,
+) -> Result[(String, UInt64), String] {
+  let path = match creds_path() {
+    Some(p) => p
+    None =>
+      return Err(
+        "Could not find Google Analytics credentials. Set GOOGLE_APPLICATION_CREDENTIALS to an Application Default Credentials file, or set GOOGLE_ACCESS_TOKEN.",
+      )
+  }
+  let content = Some(@fs.read_file(path).text()) catch { _ => None }
+  let text = match content {
+    Some(t) => t
+    None =>
+      return Err(
+        "Could not read Google credentials file '" +
+        path +
+        "'. Run 'gcloud auth application-default login' or set GOOGLE_ACCESS_TOKEN.",
+      )
+  }
+  let json = Some(@json.parse(text)) catch { _ => None }
+  let creds = match json {
+    Some(Json::Object(m)) => m
+    _ => return Err("Invalid credentials file '" + path + "'.")
+  }
+  let type_of = fn(creds : Map[String, Json], key : String) -> String {
+    match creds.get(key) {
+      Some(Json::String(s)) => s
+      _ => ""
+    }
+  }
+  let cred_type = type_of(creds, "type")
+  let token_uri = match creds.get("token_uri") {
+    Some(Json::String(s)) if !s.is_empty() => s
+    _ => @lib.token_url_default
+  }
+  if cred_type == "authorized_user" {
+    let client_id = type_of(creds, "client_id")
+    let client_secret = type_of(creds, "client_secret")
+    let refresh_token = type_of(creds, "refresh_token")
+    if client_id.is_empty() ||
+      client_secret.is_empty() ||
+      refresh_token.is_empty() {
+      return Err(
+        "Credentials file '" +
+        path +
+        "' is missing client_id, client_secret or refresh_token.",
+      )
+    }
+    let form = "grant_type=refresh_token&client_id=" +
+      @lib.url_encode(client_id) +
+      "&client_secret=" +
+      @lib.url_encode(client_secret) +
+      "&refresh_token=" +
+      @lib.url_encode(refresh_token)
+    return post_token_form(token_uri, form)
+  }
+  if cred_type == "service_account" {
+    let client_email = type_of(creds, "client_email")
+    let private_key = type_of(creds, "private_key")
+    if client_email.is_empty() || private_key.is_empty() {
+      return Err(
+        "Service account credentials file '" +
+        path +
+        "' is missing client_email or private_key.",
+      )
+    }
+    let scope = if allow_write {
+      @lib.read_only_scope + " " + @lib.edit_scope
+    } else {
+      @lib.read_only_scope
+    }
+    let now_sec = @env.now() / 1000UL
+    let assertion = match
+      @lib.sign_service_account_jwt(
+        client_email,
+        private_key,
+        token_uri,
+        scope,
+        now_sec,
+        now_sec + 3600UL,
+      ) {
+      Ok(jwt) => jwt
+      Err(e) => return Err("Failed to sign service account assertion: " + e)
+    }
+    let form = "grant_type=" +
+      @lib.url_encode("urn:ietf:params:oauth:grant-type:jwt-bearer") +
+      "&assertion=" +
+      @lib.url_encode(assertion)
+    return post_token_form(token_uri, form)
+  }
+  Err(
+    "Unsupported credentials type '" +
+    cred_type +
+    "'. Use authorized_user or service_account credentials, or set GOOGLE_ACCESS_TOKEN.",
+  )
+}
+
+///|
 async fn TokenProvider::get(self : TokenProvider) -> Result[String, String] {
   let now = @env.now()
   match self.token {
@@ -168,7 +243,7 @@ async fn TokenProvider::get(self : TokenProvider) -> Result[String, String] {
           Ok(token)
         }
         _ =>
-          match fetch_adc_token() {
+          match fetch_adc_token(self.allow_write) {
             Ok((t, expires_in)) => {
               self.token = Some(t)
               // Refresh one minute before the token actually expires.
@@ -232,14 +307,31 @@ pub impl @lib.ApiTransport for NativeTransport with fn send(
     None => ""
   }
   try {
-    let (resp, data) = @http.request(
-      url,
-      http_req_method,
-      ci_headers(pairs),
-      payload,
-    )
-    Ok(@lib.make_response(resp.code.to_int(), data_to_text(data)))
+    let (resp, data) = @async.with_timeout(20_000, () => {
+      let (origin, path) = split_origin_path(url)
+      let req_headers = ci_headers(pairs)
+      let client = @http.Client::Client(origin)
+      defer client.close()
+      let response = if payload.is_empty() {
+        client
+        ..request(http_req_method, path, extra_headers=req_headers)
+        .end_request()
+      } else {
+        let payload_bytes = @utf8.encode(payload)
+        req_headers.set(
+          @http.CaseInsensitiveString("Content-Length"),
+          payload_bytes.length().to_string(),
+        )
+        client
+        ..request(http_req_method, path, extra_headers=req_headers)
+        ..write(payload_bytes)
+        .end_request()
+      }
+      let response_data = client.read_all()
+      (response, data_to_text(response_data))
+    })
+    Ok(@lib.make_response(resp.code.to_int(), data))
   } catch {
-    _ => Err("HTTP request failed")
+    _ => Err("HTTP request to Google Analytics failed or timed out after 20s.")
   }
 }

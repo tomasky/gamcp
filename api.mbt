@@ -742,7 +742,8 @@ async fn Server::create_key_event_tool(
   }
   let default_value = match args.get("default_value") {
     None | Some(Json::Null) => None
-    Some(v) => Some(v)
+    Some(Json::Number(_, ..) as v) => Some(v)
+    Some(_) => return tool_error("default_value must be a number.")
   }
   let currency_code = match arg_opt_string(args, "default_currency_code") {
     Some(s) if !s.is_empty() => Some(s)

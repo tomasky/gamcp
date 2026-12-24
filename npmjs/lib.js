@@ -179,9 +179,6 @@ async function verify(dest, url, log) {
   try {
     published = (await fetchText(`${url}.sha256`)).trim();
   } catch {
-    // `dest` was already renamed into place by downloadTo. Remove it before
-    // failing, otherwise the next run sees a runnable file and trusts it.
-    fs.rmSync(dest, { force: true });
     throw new Error(
       `no checksum published for ${path.basename(url)}; ` +
         "set GAMCP_NO_VERIFY=1 to download without verification"
@@ -189,7 +186,6 @@ async function verify(dest, url, log) {
   }
   const expected = (published.split(/\s+/)[0] || "").toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(expected)) {
-    fs.rmSync(dest, { force: true });
     throw new Error(
       `published checksum for ${path.basename(url)} is not a SHA-256 digest; ` +
         "set GAMCP_NO_VERIFY=1 to download without verification"
@@ -197,7 +193,6 @@ async function verify(dest, url, log) {
   }
   const actual = crypto.createHash("sha256").update(fs.readFileSync(dest)).digest("hex");
   if (actual !== expected) {
-    fs.rmSync(dest, { force: true });
     throw new Error(
       `checksum mismatch for ${path.basename(url)}\n` +
         `  expected ${expected}\n  actual   ${actual}`
@@ -241,13 +236,19 @@ async function ensureBinary({ force = false, log = () => {} } = {}) {
   const urls = downloadUrls(target);
   let lastError;
   for (const url of urls) {
+    // Download and verify beside `dest`, then rename into place only after
+    // verification succeeds. A failed update never removes a working binary.
+    const tmp = `${dest}.${process.pid}.${Date.now()}.part`;
     try {
       log(`gamcp: downloading ${url}`);
-      await downloadTo(url, dest);
-      await verify(dest, url, log);
+      await downloadTo(url, tmp);
+      await verify(tmp, url, log);
+      fs.chmodSync(tmp, 0o755);
+      fs.renameSync(tmp, dest);
       log(`gamcp: installed ${dest}`);
       return dest;
     } catch (err) {
+      fs.rmSync(tmp, { force: true });
       lastError = err;
       log(`gamcp: ${err.message}`);
     }

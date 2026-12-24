@@ -11,7 +11,7 @@
 
 name = "kupas/gamcp"
 
-version = "0.1.5"
+version = "0.1.6"
 
 readme = "README.mbt.md"
 
@@ -23,7 +23,7 @@ keywords = [ ]
 
 preferred_target = "native"
 
-description = ""
+description = "Google Analytics MCP server written in MoonBit, with stdio and Streamable HTTP transports."
 
 import {
   "moonbitlang/async@0.22.11",

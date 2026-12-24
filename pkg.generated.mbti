@@ -160,6 +160,7 @@ pub(all) struct ProxyConfig {
 pub struct Server {
   transport : &ApiTransport
   allow_write : Bool
+  mut tools_cache : @json.Json?
 }
 pub fn Server::allow_write(Self) -> Bool
 pub async fn Server::call_tool(Self, String, Map[String, @json.Json]) -> @json.Json

@@ -20,8 +20,8 @@ fn print_usage() -> Unit {
 }
 
 ///|
-fn println_error(message : String) -> Unit {
-  println("Error: " + message)
+async fn println_error(message : String) -> Unit {
+  @stdio.stderr.write("Error: " + message + "\n")
 }
 
 ///|

@@ -1,17 +1,25 @@
 // MCP tool definitions (names, descriptions, input schemas, annotations).
 
 ///|
+let read_tool_names_data : Array[String] = [
+  "get_account_summaries", "list_google_ads_links", "get_property_details", "list_property_annotations",
+  "list_key_events", "get_custom_dimensions_and_metrics", "run_report", "run_realtime_report",
+  "run_funnel_report", "run_conversions_report",
+]
+
+///|
 pub fn read_tool_names() -> Array[String] {
-  [
-    "get_account_summaries", "list_google_ads_links", "get_property_details", "list_property_annotations",
-    "list_key_events", "get_custom_dimensions_and_metrics", "run_report", "run_realtime_report",
-    "run_funnel_report", "run_conversions_report",
-  ]
+  read_tool_names_data
 }
 
 ///|
+let write_tool_names_data : Array[String] = [
+  "create_property_annotation", "create_custom_dimension", "create_key_event",
+]
+
+///|
 pub fn write_tool_names() -> Array[String] {
-  ["create_property_annotation", "create_custom_dimension", "create_key_event"]
+  write_tool_names_data
 }
 
 ///|
@@ -305,11 +313,18 @@ pub fn write_tools() -> Array[Json] {
 
 ///|
 pub fn Server::tools_json(self : Server) -> Json {
-  let tools = read_only_tools()
-  if self.allow_write() {
-    for t in write_tools() {
-      tools.push(t)
+  match self.tools_cache {
+    Some(tools) => tools
+    None => {
+      let tools = read_only_tools()
+      if self.allow_write() {
+        for t in write_tools() {
+          tools.push(t)
+        }
+      }
+      let json = json_array(tools)
+      self.tools_cache = Some(json)
+      json
     }
   }
-  json_array(tools)
 }

@@ -57,6 +57,25 @@ pub async fn Server::handle_line(self : Server, line : String) -> String? {
   match parsed {
     None =>
       Some(error_response(Json::null(), -32700, "Parse error").stringify())
+    Some(Json::Array(items)) => {
+      if items.is_empty() {
+        return Some(
+          error_response(Json::null(), -32600, "Invalid Request").stringify(),
+        )
+      }
+      let out : Array[Json] = []
+      for item in items {
+        match self.handle_message(item) {
+          Some(resp) => out.push(resp)
+          None => ()
+        }
+      }
+      if out.is_empty() {
+        None
+      } else {
+        Some(Json::array(out).stringify())
+      }
+    }
     Some(msg) =>
       match self.handle_message(msg) {
         Some(resp) => Some(resp.stringify())
@@ -92,13 +111,21 @@ pub async fn Server::handle_message(self : Server, msg : Json) -> Json? {
   match rpc_method {
     "initialize" => {
       let default_protocol = "2025-06-18"
-      let protocol = match params {
+      let supported = ["2024-11-05", "2025-03-26", default_protocol]
+      let requested = match params {
         Some(p) =>
           match p.get("protocolVersion") {
             Some(Json::String(s)) => s
             _ => default_protocol
           }
         None => default_protocol
+      }
+      // Negotiate: echo the client's version only when it is supported;
+      // otherwise advertise the server's latest supported version.
+      let protocol = if array_contains(supported, requested) {
+        requested
+      } else {
+        default_protocol
       }
       Some(
         result_response(

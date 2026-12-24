@@ -24,7 +24,7 @@ pub fn parse_proxy_url(raw : String) -> ProxyConfig? {
     Some(i) => i
     None => return None
   }
-  let scheme = full[:scheme_end]
+  let scheme = lower_ascii(full[:scheme_end].to_owned())
   if scheme != "http" && scheme != "https" {
     return None
   }
@@ -52,10 +52,46 @@ pub fn parse_proxy_url(raw : String) -> ProxyConfig? {
   }
   let auth = match userinfo {
     Some(u) if !u.is_empty() =>
-      Some("Basic " + encode_base64(@utf8.encode(u)[:]))
+      Some("Basic " + encode_base64(@utf8.encode(percent_decode(u))[:]))
     _ => None
   }
-  Some({ origin: scheme.to_owned() + "://" + host_port, auth, })
+  Some({ origin: scheme + "://" + host_port, auth, })
+}
+
+///|
+fn hex_digit(b : Byte) -> Int32? {
+  let c = b.to_int()
+  if c >= 48 && c <= 57 {
+    Some(c - 48)
+  } else if c >= 65 && c <= 70 {
+    Some(c - 55)
+  } else if c >= 97 && c <= 102 {
+    Some(c - 87)
+  } else {
+    None
+  }
+}
+
+///|
+fn percent_decode(s : String) -> String {
+  let bytes = @utf8.encode(s)
+  let out : Array[Byte] = []
+  let mut i = 0
+  while i < bytes.length() {
+    if bytes[i] == b'%' && i + 2 < bytes.length() {
+      match (hex_digit(bytes[i + 1]), hex_digit(bytes[i + 2])) {
+        (Some(hi), Some(lo)) => {
+          out.push((hi * 16 + lo).to_byte())
+          i += 3
+          continue
+        }
+        _ => ()
+      }
+    }
+    out.push(bytes[i])
+    i += 1
+  }
+  @utf8.decode_lossy(Bytes::from_array(out[:]))
 }
 
 ///|
@@ -134,6 +170,31 @@ pub fn proxy_bypass(no_proxy : String, host : String) -> Bool {
       return true
     }
     let e = lower_ascii(e)
+    // NO_PROXY entries may carry a port (host:port); compare host names.
+    let e = if e.has_prefix("[") {
+      match e.find("]") {
+        Some(end) => e[:end + 1].to_owned()
+        None => e
+      }
+    } else {
+      match e.rev_find(":") {
+        Some(i) if i > 0 => {
+          let port = e[i + 1:]
+          let mut all_digits = !port.is_empty()
+          for c in port {
+            if !c.is_ascii_digit() {
+              all_digits = false
+            }
+          }
+          if all_digits {
+            e[:i].to_owned()
+          } else {
+            e
+          }
+        }
+        _ => e
+      }
+    }
     let e = if e.has_prefix(".") { e[1:].to_owned() } else { e }
     if h == e || h.has_suffix("." + e) {
       return true

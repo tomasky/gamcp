@@ -323,14 +323,20 @@ fn NativeTransport::new(provider : TokenProvider) -> NativeTransport {
 }
 
 ///|
-pub impl @lib.ApiTransport for NativeTransport with fn send(
-  self,
+fn TokenProvider::invalidate(self : TokenProvider) -> Unit {
+  self.token = None
+  self.expires_at_ms = 0UL
+}
+
+///|
+async fn send_http_request(
+  provider : TokenProvider,
   http_method : String,
   url : String,
   headers : Map[String, String],
   body : String?,
 ) -> Result[@lib.ApiResponse, String] {
-  let token = match self.provider.get() {
+  let token = match provider.get() {
     Ok(t) => t
     Err(e) => return Err(e)
   }
@@ -393,4 +399,37 @@ pub impl @lib.ApiTransport for NativeTransport with fn send(
         e.to_string(),
       )
   }
+}
+
+///|
+pub impl @lib.ApiTransport for NativeTransport with fn send(
+  self,
+  http_method : String,
+  url : String,
+  headers : Map[String, String],
+  body : String?,
+) -> Result[@lib.ApiResponse, String] {
+  let mut attempt = 0
+  while attempt < 2 {
+    let result = send_http_request(
+      self.provider,
+      http_method,
+      url,
+      headers,
+      body,
+    )
+    match result {
+      Ok(resp) =>
+        if resp.status == 401 && attempt == 0 {
+          // The cached token may have been revoked or expired early.
+          self.provider.invalidate()
+          attempt += 1
+          continue
+        } else {
+          return Ok(resp)
+        }
+      Err(e) => return Err(e)
+    }
+  }
+  Err("HTTP request failed after refreshing the access token.")
 }

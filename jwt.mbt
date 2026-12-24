@@ -5,6 +5,13 @@ priv struct RsaPrivateKey {
   n : @bigint.BigInt
   d : @bigint.BigInt
   modulus_len : Int32
+  crt : (
+    @bigint.BigInt,
+    @bigint.BigInt,
+    @bigint.BigInt,
+    @bigint.BigInt,
+    @bigint.BigInt,
+  )?
 }
 
 ///|
@@ -54,6 +61,9 @@ fn DerCursor::read_tlv(
       if self.pos >= self.data.length() {
         return Err("unexpected end of DER data")
       }
+      if length > self.data.length() {
+        return Err("invalid DER length")
+      }
       length = length * 256 + self.data[self.pos].to_int()
       self.pos += 1
       i += 1
@@ -71,6 +81,16 @@ fn DerCursor::read_tlv(
 fn DerCursor::read_sequence(self : DerCursor) -> Result[DerCursor, String] {
   match self.read_tlv(0x30) {
     Ok(content) => Ok(DerCursor::new(content))
+    Err(e) => Err(e)
+  }
+}
+
+///|
+
+///|
+fn DerCursor::read_bigint(self : DerCursor) -> Result[@bigint.BigInt, String] {
+  match self.read_tlv(0x02) {
+    Ok(v) => Ok(@bigint.BigInt::from_octets(v[:]))
     Err(e) => Err(e)
   }
 }
@@ -167,7 +187,20 @@ fn parse_rsa_private_key(pem : String) -> Result[RsaPrivateKey, String] {
     return Err("invalid RSA private key")
   }
   let modulus_len = (n.bit_length() + 7) / 8
-  Ok({ n, d, modulus_len, })
+  // Optional CRT parameters (PKCS#1 / PKCS#8 private keys include them).
+  let crt = match
+    (
+      key_cursor.read_bigint(),
+      key_cursor.read_bigint(),
+      key_cursor.read_bigint(),
+      key_cursor.read_bigint(),
+      key_cursor.read_bigint(),
+    ) {
+    (Ok(p), Ok(q), Ok(dp), Ok(dq), Ok(qi)) if !p.is_zero() && !q.is_zero() =>
+      Some((p, q, dp, dq, qi))
+    _ => None
+  }
+  Ok({ n, d, modulus_len, crt, })
 }
 
 ///|
@@ -204,7 +237,19 @@ fn pkcs1_sha256_sign(
   }
   let em_bytes = Bytes::from_array(em[:])
   let m = @bigint.BigInt::from_octets(em_bytes[:])
-  let s = m.pow(key.d, modulus=key.n)
+  let s = match key.crt {
+    Some((p, q, dp, dq, qi)) => {
+      let m1 = m.pow(dp, modulus=p)
+      let m2 = m.pow(dq, modulus=q)
+      let mut diff = m1.sub(m2).mod(p)
+      if diff.compare_int(0) < 0 {
+        diff = diff.add(p)
+      }
+      let h = qi.mul(diff).mod(p)
+      m2.add(h.mul(q)).mod(key.n)
+    }
+    None => m.pow(key.d, modulus=key.n)
+  }
   Ok(s.to_octets(length=key.modulus_len))
 }
 

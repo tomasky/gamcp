@@ -96,17 +96,7 @@ pub fn property_rn_from_value(value : Json) -> Result[String, String] {
     return Ok("properties/\{trimmed}")
   }
   if trimmed.has_prefix("properties/") {
-    let numeric = match trimmed.rev_find("/") {
-      Some(_) => {
-        let parts = trimmed.split("/")
-        let mut last = ""
-        for p in parts {
-          last = p.to_owned()
-        }
-        last
-      }
-      None => ""
-    }
+    let numeric = trimmed[11:].to_owned()
     if is_all_digits(numeric) {
       return Ok("properties/\{numeric}")
     }

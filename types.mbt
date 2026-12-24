@@ -76,6 +76,7 @@ pub fn forbidden_error(message : String) -> Result[Json, ToolError] {
 pub struct Server {
   transport : &ApiTransport
   allow_write : Bool
+  mut tools_cache : Json?
 }
 
 ///|
@@ -83,7 +84,7 @@ pub fn Server::new(
   transport : &ApiTransport,
   allow_write~ : Bool = false,
 ) -> Server {
-  { transport, allow_write, }
+  { transport, allow_write, tools_cache: None, }
 }
 
 ///|

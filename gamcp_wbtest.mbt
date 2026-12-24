@@ -58,3 +58,24 @@ test "name validation" {
   assert_false(is_valid_name("", 40))
   assert_false(is_valid_name("abcdefghijk", 10))
 }
+
+///|
+test "property resource names reject malformed paths" {
+  assert_true(
+    property_rn_from_value(Json::string("properties/foo/123")) is Err(_),
+  )
+  assert_true(property_rn_from_value(Json::string("properties//123")) is Err(_))
+  assert_true(property_rn_from_value(Json::string("properties/")) is Err(_))
+  assert_eq(
+    property_rn_from_value(Json::string(" properties/456 ")),
+    Ok("properties/456"),
+  )
+}
+
+///|
+test "url encoding handles UTF-8 bytes" {
+  assert_eq(url_encode("a b"), "a%20b")
+  assert_eq(url_encode("中文"), "%E4%B8%AD%E6%96%87")
+  assert_eq(url_encode("é"), "%C3%A9")
+  assert_eq(url_encode("a-_.~"), "a-_.~")
+}

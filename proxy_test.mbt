@@ -61,3 +61,22 @@ test "proxy_bypass" {
   assert_false(@gamcp.proxy_bypass("", "oauth2.googleapis.com"))
   assert_true(@gamcp.proxy_bypass(" localhost , .internal ", "svc.internal"))
 }
+
+///|
+test "proxy URL percent-decodes credentials and accepts uppercase schemes" {
+  match @gamcp.parse_proxy_url("HTTP://user:p%40ss@proxy:8080") {
+    Some(p) => {
+      assert_eq(p.origin, "http://proxy:8080")
+      // base64("user:p@ss")
+      assert_eq(p.auth, Some("Basic dXNlcjpwQHNz"))
+    }
+    None => assert_true(false)
+  }
+}
+
+///|
+test "proxy_bypass handles ports in NO_PROXY entries" {
+  assert_true(@gamcp.proxy_bypass("example.com:8080", "example.com"))
+  assert_false(@gamcp.proxy_bypass("example.com:8080", "other.org"))
+  assert_true(@gamcp.proxy_bypass("[::1]:8080", "[::1]"))
+}

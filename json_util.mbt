@@ -177,22 +177,21 @@ pub fn from_api_json(json : Json) -> Json {
 ///|
 pub fn url_encode(value : String) -> String {
   let sb = StringBuilder()
-  for c in value {
-    let code = c.to_int()
+  let hex : Array[Char] = [
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
+  ]
+  for b in @utf8.encode(value) {
+    let code = b.to_int()
     let safe = (code >= 48 && code <= 57) ||
       (code >= 65 && code <= 90) ||
       (code >= 97 && code <= 122) ||
-      c == '-' ||
-      c == '_' ||
-      c == '.' ||
-      c == '~'
+      code == 45 ||
+      code == 95 ||
+      code == 46 ||
+      code == 126
     if safe {
-      sb.write_char(c)
+      sb.write_char(code.unsafe_to_char())
     } else {
-      let hex : Array[Char] = [
-        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E',
-        'F',
-      ]
       sb.write_char('%')
       sb.write_char(hex[code / 16])
       sb.write_char(hex[code % 16])

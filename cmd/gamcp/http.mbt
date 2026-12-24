@@ -66,19 +66,66 @@ async fn handle_rpc_json(
 }
 
 ///|
+
+///|
+let max_request_body_bytes : Int32 = 4 * 1024 * 1024
+
+///|
+async fn read_limited_body(
+  reader : &@io.Reader,
+  limit : Int32,
+) -> Result[String, String] {
+  let bytes : Array[Byte] = []
+  let mut too_large = false
+  let result : Result[Unit, String] = try {
+    while true {
+      match reader.read_some(max_len=65536) {
+        Some(chunk) => {
+          if bytes.length() + chunk.length() > limit {
+            too_large = true
+            break
+          }
+          for b in chunk {
+            bytes.push(b)
+          }
+        }
+        None => break
+      }
+    }
+    Ok(())
+  } catch {
+    _ => Err("Could not read request body")
+  }
+  match result {
+    Err(e) => Err(e)
+    Ok(_) =>
+      if too_large {
+        Err("payload too large")
+      } else {
+        Ok(@utf8.decode_lossy(Bytes::from_array(bytes[:])))
+      }
+  }
+}
+
+///|
 async fn handle_mcp_post(
   server : @lib.Server,
   reader : &@io.Reader,
   conn : @http.ServerConnection,
 ) -> Unit {
-  let text = reader.read_all().text() catch {
-      _ => {
-        send_http_body(
-          conn, 400, "Bad Request", "text/plain", "Could not read request body",
-        )
-        return
-      }
+  let text = match read_limited_body(reader, max_request_body_bytes) {
+    Ok(t) => t
+    Err("payload too large") => {
+      send_http_body(
+        conn, 413, "Payload Too Large", "text/plain", "Request body too large",
+      )
+      return
     }
+    Err(e) => {
+      send_http_body(conn, 400, "Bad Request", "text/plain", e)
+      return
+    }
+  }
   let parsed = Some(@json.parse(text)) catch { _ => None }
   let message = match parsed {
     Some(v) => v

@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: check, format and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Show toolchain
+        run: moon version --all
+
+      - name: Update dependencies
+        run: moon update
+
+      - name: Check (warnings are errors)
+        run: moon check --target native --deny-warn
+
+      # `moon fmt` chooses its canonical backend itself and formats for
+      # wasm-gc regardless of `preferred_target`, which the module sets to
+      # native. The formatter therefore rewrites `Int` to `Int32` — including
+      # in packages marked `supported_targets = "+native"` — and a hard gate
+      # would fail on a difference that is not this project's to fix. Nor can
+      # the toolchain be pinned around it: the installer serves only `latest`
+      # and older versions are dropped from the CDN. So report, do not block;
+      # `--deny-warn` and the tests below are the gates that do block.
+      - name: Format check (advisory)
+        run: |
+          if moon fmt --check; then
+            echo "::notice title=moon fmt::no formatting differences"
+          else
+            echo "::warning title=moon fmt::differences reported above; not failing the build"
+          fi
+
+      - name: Test
+        run: moon test --target native
+
+      - name: Build and smoke test
+        run: |
+          set -eu
+          moon build --target native --release
+          bin="_build/native/release/build/cmd/gamcp/gamcp.exe"
+          "$bin" --help >/dev/null
+          out="$(
+            printf '%s\n' \
+              '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' |
+              "$bin" 2>/dev/null
+          )"
+          printf '%s\n' "$out" | grep -q '"serverInfo"' ||
+            { echo "initialize did not return serverInfo: $out"; exit 1; }
+
+  static-linux:
+    name: static build (linux-x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Show toolchain
+        run: moon version --all
+
+      - name: Install musl toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools perl curl
+
+      # A fresh runner has an empty registry index, so dependencies cannot be
+      # resolved until the index is fetched.
+      - name: Update registry index
+        run: moon update
+
+      - name: Build (static, release)
+        env:
+          # Digest of openssl-3.5.4.tar.gz, pinned so a substituted download
+          # cannot become part of the artifact.
+          GAMCP_OPENSSL_SHA256: 967311f84955316969bdb1d8d4b983718ef42338639c621ec4c34fddef355e99
+        run: ./scripts/build-linux-static.sh dist/gamcp-linux-x86_64
+
+      - name: Stage assets
+        run: |
+          set -eu
+          (cd dist && sha256sum gamcp-linux-x86_64 > gamcp-linux-x86_64.sha256)
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamcp-linux-x86_64
+          path: |
+            dist/gamcp-linux-x86_64
+            dist/gamcp-linux-x86_64.sha256
+
+  npm:
+    name: lint the npm wrapper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Check every script the package ships, so adding one cannot silently
+      # leave the check pointing at a file that no longer exists.
+      - name: Syntax check
+        run: |
+          set -eu
+          find npmjs -name '*.js' -not -path '*/node_modules/*' -print0 |
+            while IFS= read -r -d '' script; do
+              echo "node --check $script"
+              node --check "$script"
+            done
+      - name: Unit tests
+        working-directory: npmjs
+        run: node --test

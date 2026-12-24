@@ -1,0 +1,42 @@
+{
+  "name": "@tomasko/gamcp",
+  "version": "0.1.2",
+  "description": "Google Analytics MCP server (stdio) written in MoonBit — launcher that downloads the prebuilt binary.",
+  "license": "Apache-2.0",
+  "bin": {
+    "gamcp": "bin/gamcp.js"
+  },
+  "files": [
+    "bin/gamcp.js",
+    "lib.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tomasky/gamcp.git"
+  },
+  "homepage": "https://github.com/tomasky/gamcp",
+  "bugs": "https://github.com/tomasky/gamcp/issues",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "google-analytics",
+    "analytics",
+    "moonbit"
+  ],
+  "preferGlobal": true
+}

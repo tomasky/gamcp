@@ -1,0 +1,173 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "kupas/gamcp"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub let admin_v1alpha_url : String
+
+pub let admin_v1beta_url : String
+
+pub let analytics_base_url : String
+
+pub fn arg_bool(Map[String, @json.Json], String) -> Bool
+
+pub fn arg_number_string(Map[String, @json.Json], String) -> String?
+
+pub fn arg_opt_string(Map[String, @json.Json], String) -> String?
+
+pub fn arg_string(Map[String, @json.Json], String) -> Result[String, String]
+
+pub fn camel_to_snake_key(String) -> String
+
+pub fn compare_dates(SimpleDate, SimpleDate) -> Int32
+
+pub let data_v1alpha_url : String
+
+pub let data_v1beta_url : String
+
+pub fn deep_transform_keys(@json.Json, (String) -> String) -> @json.Json
+
+pub fn desc_run_conversions_report() -> String
+
+pub fn desc_run_funnel_report() -> String
+
+pub fn desc_run_realtime_report() -> String
+
+pub fn desc_run_report() -> String
+
+pub fn doc_create_custom_dimension() -> String
+
+pub fn doc_create_key_event() -> String
+
+pub fn doc_create_property_annotation() -> String
+
+pub fn doc_get_account_summaries() -> String
+
+pub fn doc_get_custom_dimensions_and_metrics() -> String
+
+pub fn doc_get_property_details() -> String
+
+pub fn doc_list_google_ads_links() -> String
+
+pub fn doc_list_key_events() -> String
+
+pub fn doc_list_property_annotations() -> String
+
+pub let edit_scope : String
+
+pub fn forbidden_error(String) -> Result[@json.Json, ToolError]
+
+pub fn from_api_json(@json.Json) -> @json.Json
+
+pub fn hint_date_ranges() -> String
+
+pub fn hint_dimension_filter() -> String
+
+pub fn hint_funnel_steps() -> String
+
+pub fn hint_metric_filter() -> String
+
+pub fn hint_minute_ranges() -> String
+
+pub fn hint_order_bys() -> String
+
+pub fn is_empty_json(@json.Json?) -> Bool
+
+pub fn is_null_json(@json.Json?) -> Bool
+
+pub fn is_valid_name(String, Int32) -> Bool
+
+pub fn json_array(Array[@json.Json]) -> @json.Json
+
+pub fn json_object(Array[(String, @json.Json)]) -> @json.Json
+
+pub fn json_scalar_to_string(@json.Json) -> String
+
+pub fn json_string_array(Array[String]) -> @json.Json
+
+pub fn make_response(Int32, String) -> ApiResponse
+
+pub fn object_get(@json.Json, String) -> @json.Json?
+
+pub fn object_get_array(@json.Json, String) -> Array[@json.Json]?
+
+pub fn object_get_object(@json.Json, String) -> Map[String, @json.Json]?
+
+pub fn object_get_string(@json.Json, String) -> String?
+
+pub fn parse_iso_date(String) -> Result[SimpleDate, String]
+
+pub fn property_rn(Map[String, @json.Json]) -> Result[String, String]
+
+pub fn property_rn_from_value(@json.Json) -> Result[String, String]
+
+pub let read_only_scope : String
+
+pub fn read_only_tools() -> Array[@json.Json]
+
+pub fn read_tool_names() -> Array[String]
+
+pub fn require_string(Map[String, @json.Json], String) -> Result[String, String]
+
+pub let server_name : String
+
+pub let server_version : String
+
+pub fn snake_to_camel_key(String) -> String
+
+pub fn strip_nulls(@json.Json) -> @json.Json
+
+pub fn to_api_json(@json.Json) -> @json.Json
+
+pub let token_url_default : String
+
+pub fn tool_error(String) -> Result[@json.Json, ToolError]
+
+pub fn url_encode(String) -> String
+
+pub let user_agent : String
+
+pub fn write_tool_names() -> Array[String]
+
+pub fn write_tools() -> Array[@json.Json]
+
+// Errors
+
+// Types and methods
+pub(all) struct ApiResponse {
+  status : Int32
+  body : String
+}
+
+pub struct Server {
+  transport : &ApiTransport
+  allow_write : Bool
+}
+pub fn Server::allow_write(Self) -> Bool
+pub async fn Server::call_tool(Self, String, Map[String, @json.Json]) -> @json.Json
+pub async fn Server::handle_line(Self, String) -> String?
+pub async fn Server::handle_message(Self, @json.Json) -> @json.Json?
+pub fn Server::new(&ApiTransport, allow_write? : Bool) -> Self
+pub fn Server::tools_json(Self) -> @json.Json
+
+pub(all) struct SimpleDate {
+  year : Int32
+  month : Int32
+  day : Int32
+}
+pub fn SimpleDate::to_json(Self) -> @json.Json
+
+pub(all) struct ToolError {
+  message : String
+  forbidden : Bool
+}
+
+// Type aliases
+
+// Traits
+pub(open) trait ApiTransport {
+  async fn send(Self, String, String, Map[String, String], String?) -> Result[ApiResponse, String]
+}

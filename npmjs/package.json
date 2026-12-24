@@ -1,6 +1,6 @@
 {
   "name": "@tomasko/gamcp",
-  "version": "0.1.3",
+  "version": "0.1.5",
   "description": "Google Analytics MCP server (stdio and Streamable HTTP) written in MoonBit — launcher that downloads the prebuilt binary.",
   "license": "Apache-2.0",
   "bin": {

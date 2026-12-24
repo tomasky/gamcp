@@ -72,6 +72,54 @@ fn creds_path() -> String? {
 }
 
 ///|
+fn first_nonempty_env(names : Array[String]) -> String? {
+  for name in names {
+    match @env.get_env_var(name) {
+      Some(v) if !v.trim().to_owned().is_empty() =>
+        return Some(v.trim().to_owned())
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
+/// Proxy settings from the environment: HTTPS_PROXY (or ALL_PROXY) with
+/// optional NO_PROXY bypass. Returned as a config for a single request.
+fn proxy_config_for(host : String) -> @lib.ProxyConfig? {
+  let no_proxy = match first_nonempty_env(["NO_PROXY", "no_proxy"]) {
+    Some(v) => v
+    None => ""
+  }
+  if @lib.proxy_bypass(no_proxy, host) {
+    return None
+  }
+  match
+    first_nonempty_env(["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]) {
+    Some(v) => @lib.parse_proxy_url(v)
+    None => None
+  }
+}
+
+///|
+async fn open_http_client(origin : String) -> @http.Client {
+  match proxy_config_for(@lib.origin_host(origin)) {
+    Some(proxy) => {
+      let proxy_headers = match proxy.auth {
+        Some(auth) => ci_headers([("Proxy-Authorization", auth)])
+        None => ci_headers([])
+      }
+      let proxy_client = @http.Client::Client(
+        proxy.origin,
+        headers=proxy_headers,
+      )
+      @http.Client::Client(origin, proxy=proxy_client)
+    }
+    None => @http.Client::Client(origin)
+  }
+}
+
+///|
 async fn post_token_form(
   token_uri : String,
   form : String,
@@ -85,10 +133,11 @@ async fn post_token_form(
     @http.CaseInsensitiveString("Content-Length"),
     form_bytes.length().to_string(),
   )
+  let (origin, path) = split_origin_path(token_uri)
+  let token_host = @lib.origin_host(origin)
   let response = try {
     let (resp, data) = @async.with_timeout(10_000, () => {
-      let (origin, path) = split_origin_path(token_uri)
-      let client = @http.Client::Client(origin)
+      let client = open_http_client(origin)
       defer client.close()
       let resp = client
         ..request(@http.Post, path, extra_headers=headers)
@@ -97,16 +146,19 @@ async fn post_token_form(
       let data = client.read_all()
       (resp, data_to_text(data))
     })
-    Some((resp, data))
+    Ok((resp, data))
   } catch {
-    _ => None
+    e =>
+      Err(
+        "Failed to contact the OAuth token endpoint at " +
+        token_host +
+        " (network error or timeout after 10s): " +
+        e.to_string(),
+      )
   }
   match response {
-    None =>
-      Err(
-        "Failed to contact the Google OAuth token endpoint (network error or timeout after 10s).",
-      )
-    Some((resp, body)) =>
+    Err(msg) => Err(msg)
+    Ok((resp, body)) =>
       if resp.code < 200 || resp.code >= 300 {
         Err("Failed to obtain Google access token: HTTP \{resp.code}: \{body}")
       } else {
@@ -306,11 +358,12 @@ pub impl @lib.ApiTransport for NativeTransport with fn send(
     Some(b) => b
     None => ""
   }
+  let (origin, path) = split_origin_path(url)
+  let api_host = @lib.origin_host(origin)
   try {
     let (resp, data) = @async.with_timeout(20_000, () => {
-      let (origin, path) = split_origin_path(url)
       let req_headers = ci_headers(pairs)
-      let client = @http.Client::Client(origin)
+      let client = open_http_client(origin)
       defer client.close()
       let response = if payload.is_empty() {
         client
@@ -332,6 +385,12 @@ pub impl @lib.ApiTransport for NativeTransport with fn send(
     })
     Ok(@lib.make_response(resp.code.to_int(), data))
   } catch {
-    _ => Err("HTTP request to Google Analytics failed or timed out after 20s.")
+    e =>
+      Err(
+        "HTTP request to " +
+        api_host +
+        " failed or timed out after 20s: " +
+        e.to_string(),
+      )
   }
 }

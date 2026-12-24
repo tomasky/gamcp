@@ -99,7 +99,12 @@ Access tokens are resolved in this order:
 
 Access tokens from credentials files are cached and refreshed before expiry.
 Network calls time out after 10 seconds for the token endpoint and 20 seconds
-for the Analytics API.
+for the Analytics API. Error messages include the host name and the underlying
+network or TLS error.
+
+To reach Google through a proxy, set `HTTPS_PROXY` (or `ALL_PROXY`) to an
+`http://` or `https://` proxy URL, with optional `user:pass@` credentials.
+`NO_PROXY` takes a comma-separated list of host names to bypass.
 
 ## MCP client configuration
 

@@ -2,6 +2,7 @@
 package "kupas/gamcp"
 
 import {
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
@@ -98,11 +99,17 @@ pub fn object_get_object(@json.Json, String) -> Map[String, @json.Json]?
 
 pub fn object_get_string(@json.Json, String) -> String?
 
+pub fn origin_host(String) -> String
+
 pub fn parse_iso_date(String) -> Result[SimpleDate, String]
+
+pub fn parse_proxy_url(String) -> ProxyConfig?
 
 pub fn property_rn(Map[String, @json.Json]) -> Result[String, String]
 
 pub fn property_rn_from_value(@json.Json) -> Result[String, String]
+
+pub fn proxy_bypass(String, String) -> Bool
 
 pub let read_only_scope : String
 
@@ -142,6 +149,12 @@ pub fn write_tools() -> Array[@json.Json]
 pub(all) struct ApiResponse {
   status : Int32
   body : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ProxyConfig {
+  origin : String
+  auth : String?
 }
 
 pub struct Server {
